@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>3D 圣诞树</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(ellipse at 50% 100%,#12294d,#050912 70%);font-family:sans-serif}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #tip{position:fixed;bottom:14px;width:100%;text-align:center;color:#ffffffaa;font-size:14px;pointer-events:none}
+  #title{position:fixed;top:14px;width:100%;text-align:center;color:#ffd76a;font-size:22px;letter-spacing:4px;text-shadow:0 0 12px #ffb300;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="title">🎄 Merry Christmas 🎄</div>
+<canvas id="c"></canvas>
+<div id="tip">拖动旋转 · 滚轮/双指缩放</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W, H, DPR;
+function resize(){
+  DPR = window.devicePixelRatio || 1;
+  W = cv.width = innerWidth * DPR; H = cv.height = innerHeight * DPR;
+}
+addEventListener('resize', resize); resize();
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const TREE_H = 10, BASE_R = 4;
+const pts = [];   // {x,y,z,r,color,kind,phase}
+
+// 树叶：沿圆锥螺旋分布的绿色点
+for (let i = 0; i < 2600; i++) {
+  const t = Math.pow(Math.random(), 0.8);       // 0 顶 → 1 底
+  const y = t * TREE_H;
+  const rad = t * BASE_R * (0.55 + Math.random() * 0.5);
+  const a = Math.random() * Math.PI * 2;
+  // 层次感：每层略微外扩
+  const tier = (Math.sin(y * 2.2) * 0.5 + 0.5) * 0.45;
+  const rr = rad * (1 + tier * 0.4);
+  const g = 90 + Math.random() * 90 | 0;
+  pts.push({x: Math.cos(a) * rr, y: y - TREE_H / 2, z: Math.sin(a) * rr,
+            r: rnd(1.6, 3.2), color: `rgb(${20 + Math.random()*30|0},${g},${50 + Math.random()*40|0})`, kind: 'leaf'});
+}
+// 树干
+for (let i = 0; i < 160; i++) {
+  const a = Math.random() * Math.PI * 2, rr = Math.random() * 0.45;
+  pts.push({x: Math.cos(a) * rr, y: TREE_H / 2 + Math.random() * 1.4, z: Math.sin(a) * rr,
+            r: 3, color: '#6b4426', kind: 'trunk'});
+}
+// 彩灯
+const lightColors = ['#ff4040', '#ffd640', '#40b0ff', '#ff70d0', '#70ff80'];
+for (let i = 0; i < 140; i++) {
+  const t = 0.08 + Math.random() * 0.92, y = t * TREE_H;
+  const rad = t * BASE_R * 1.05, a = Math.random() * Math.PI * 2;
+  pts.push({x: Math.cos(a) * rad, y: y - TREE_H / 2, z: Math.sin(a) * rad,
+            r: 3.2, color: lightColors[i % lightColors.length], kind: 'light', phase: Math.random() * 6.28});
+}
+// 装饰球
+for (let i = 0; i < 28; i++) {
+  const t = 0.2 + Math.random() * 0.78, y = t * TREE_H;
+  const rad = t * BASE_R * 1.02, a = Math.random() * Math.PI * 2;
+  pts.push({x: Math.cos(a) * rad, y: y - TREE_H / 2, z: Math.sin(a) * rad,
+            r: 7, color: ['#e03030', '#f0c030', '#3070e0', '#c040c0'][i % 4], kind: 'ball'});
+}
+// 星星（顶部）
+const star = {x: 0, y: -TREE_H / 2 - 0.5, z: 0};
+// 雪花
+const snow = [];
+for (let i = 0; i < 260; i++) snow.push({x: rnd(-9, 9), y: rnd(-8, 8), z: rnd(-9, 9), s: rnd(0.4, 1.2)});
+
+// 地面圆环
+const ring = [];
+for (let i = 0; i < 160; i++) {
+  const a = i / 160 * Math.PI * 2;
+  ring.push({x: Math.cos(a) * 6.5, y: TREE_H / 2 + 1.4, z: Math.sin(a) * 6.5});
+}
+
+// 相机控制
+let rotY = 0, rotX = 0.25, dist = 22, auto = true, lastT = 0;
+let drag = false, lx = 0, ly = 0, pinch = 0;
+cv.addEventListener('pointerdown', e => { drag = true; auto = false; lx = e.clientX; ly = e.clientY; });
+addEventListener('pointerup', () => { drag = false; setTimeout(() => { if (!drag) auto = true; }, 3000); });
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  rotY += (e.clientX - lx) * 0.01;
+  rotX = Math.max(-0.6, Math.min(1.0, rotX + (e.clientY - ly) * 0.01));
+  lx = e.clientX; ly = e.clientY;
+});
+cv.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(10, Math.min(40, dist + e.deltaY * 0.02)); }, {passive: false});
+cv.addEventListener('touchmove', e => {
+  if (e.touches.length === 2) {
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    if (pinch) dist = Math.max(10, Math.min(40, dist - (d - pinch) * 0.05));
+    pinch = d;
+  }
+}, {passive: true});
+cv.addEventListener('touchend', () => pinch = 0);
+
+function project(p) {
+  const cy = Math.cos(rotY), sy = Math.sin(rotY);
+  let x = p.x * cy - p.z * sy, z = p.x * sy + p.z * cy, y = p.y;
+  const cx = Math.cos(rotX), sx = Math.sin(rotX);
+  const y2 = y * cx - z * sx, z2 = y * sx + z * cx;
+  const zc = z2 + dist;
+  const f = Math.min(W, H) * 1.1 / zc;
+  return {sx: W / 2 + x * f, sy: H / 2 + y2 * f, z: zc, f};
+}
+
+function drawStar(t) {
+  const p = project(star);
+  const R = p.f * 0.9, r = R * 0.42, pulse = 1 + Math.sin(t * 3) * 0.08;
+  ctx.save();
+  ctx.translate(p.sx, p.sy);
+  const grd = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 3 * pulse);
+  grd.addColorStop(0, 'rgba(255,220,100,0.8)'); grd.addColorStop(1, 'rgba(255,200,50,0)');
+  ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(0, 0, R * 3 * pulse, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffe066'; ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r : R;
+    ctx.lineTo(Math.cos(a) * rad * pulse, Math.sin(a) * rad * pulse);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawText(t) {
+  const p = project({x: 0, y: TREE_H / 2 + 3.2, z: 0});
+  const size = p.f * 0.9;
+  ctx.save();
+  ctx.font = `bold ${size}px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#ffb300'; ctx.shadowBlur = size * (0.5 + 0.2 * Math.sin(t * 2));
+  ctx.fillStyle = '#ffe28a';
+  ctx.fillText('荷包蛋天天开心', p.sx, p.sy);
+  ctx.restore();
+}
+
+function frame(ts) {
+  const t = ts / 1000, dt = t - lastT; lastT = t;
+  if (auto) rotY += dt * 0.5;
+  ctx.clearRect(0, 0, W, H);
+
+  const list = [];
+  for (const p of pts) list.push({p, q: project(p)});
+  for (const s of snow) {
+    s.y += dt * s.s * 1.5; if (s.y > 8) s.y = -8;
+    list.push({p: {kind: 'snow', r: 1.8 * s.s, color: '#fff'}, q: project({x: s.x + Math.sin(t + s.z) * 0.3, y: s.y, z: s.z})});
+  }
+  for (const rp of ring) list.push({p: {kind: 'ring', r: 1.5, color: '#ffffff55'}, q: project(rp)});
+  list.sort((a, b) => b.q.z - a.q.z);   // 远 → 近
+
+  for (const {p, q} of list) {
+    const size = p.r * q.f * 0.045 * DPR / DPR;
+    let alpha = Math.max(0.35, Math.min(1, 1.4 - q.z / 35));
+    ctx.globalAlpha = p.kind === 'snow' || p.kind === 'ring' ? 0.8 : alpha;
+    if (p.kind === 'light') {
+      const tw = 0.5 + 0.5 * Math.sin(t * 4 + p.phase);
+      const g = ctx.createRadialGradient(q.sx, q.sy, 0, q.sx, q.sy, size * 4);
+      g.addColorStop(0, p.color); g.addColorStop(1, 'transparent');
+      ctx.globalAlpha = 0.25 + 0.75 * tw;
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.sx, q.sy, size * 4, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(q.sx, q.sy, size * 0.8, 0, 7); ctx.fill();
+    } else if (p.kind === 'ball') {
+      const g = ctx.createRadialGradient(q.sx - size * 0.3, q.sy - size * 0.3, size * 0.1, q.sx, q.sy, size);
+      g.addColorStop(0, '#fff'); g.addColorStop(0.3, p.color); g.addColorStop(1, '#000a');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.sx, q.sy, size, 0, 7); ctx.fill();
+    } else {
+      ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(q.sx, q.sy, Math.max(0.8, size), 0, 7); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  drawStar(t);
+  drawText(t);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
